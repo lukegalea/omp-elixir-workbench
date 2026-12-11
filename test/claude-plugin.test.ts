@@ -69,7 +69,7 @@ describe("ex-exec without a project environment", () => {
   test("runs the command with only its output on stdout and the shims first on PATH", () => {
     const dir = project({ "mix.exs": "" });
     const r = run([bin("ex-exec"), "sh", "-c", 'echo hi; echo "${PATH%%:*}"; env | grep -c "^SHELL=" || true'], dir, { SHELL: "/bin/zsh" });
-    const [hi, first, shell] = r.out.trim().split("\n");
+    const [hi = "", first = "", shell = ""] = r.out.trim().split("\n");
     expect(hi).toBe("hi");
     expect(first.endsWith("/plugins/elixir-workbench/shims")).toBe(true);
     expect(shell).toBe("0");
