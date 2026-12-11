@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# First on PATH inside bin/ex-exec, so anything that looks for `expert` (serena, an editor, a
+# shell) gets the version pins.env names rather than an older one installed on the host.
+exec "$(dirname "$(readlink -f "$0")")/../bin/ex-expert" "$@"

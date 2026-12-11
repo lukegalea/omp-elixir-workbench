@@ -1,0 +1,8 @@
+{
+  "name": "elixir-workbench",
+  "description": "Elixir and Ash projects in Claude Code: the project's toolchain (devenv, mise or asdf) applied to the session, the Expert language server, serena, and a doctor that says which agent tools are up.",
+  "version": "0.2.0",
+  "author": { "name": "Luke Galea" },
+  "homepage": "https://github.com/lukegalea/omp-elixir-workbench",
+  "license": "MIT"
+}

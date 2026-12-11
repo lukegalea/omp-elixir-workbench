@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "serena": {
+      "type": "stdio",
+      "command": "${OMP_PLUGIN_ROOT}/plugins/elixir-workbench/bin/ex-exec",
+      "args": ["--serena"]
+    }
+  }
+}

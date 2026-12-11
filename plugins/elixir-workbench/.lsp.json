@@ -1,0 +1,9 @@
+{
+  "expert": {
+    "command": "${CLAUDE_PLUGIN_ROOT}/bin/ex-exec",
+    "args": ["--expert", "--stdio"],
+    "extensionToLanguage": { ".ex": "elixir", ".exs": "elixir", ".heex": "phoenix-heex" },
+    "startupTimeout": 180000,
+    "maxRestarts": 2
+  }
+}
