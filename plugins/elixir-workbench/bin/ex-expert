@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# The Expert language server at the version pins.env names. Runs inside the project's
+# environment (bin/ex-exec --expert), because Expert builds its engine with the project's elixir.
+#
+#   ex-expert [ARGS...]   exec Expert (an LSP client passes --stdio)
+#   ex-expert --fetch     download the pinned release into the cache if missing, print its path
+#   ex-expert --which     print the binary that would run, without downloading
+#
+# Which binary, first that applies:
+#   1. $EXPERT_BIN
+#   2. an `expert` on PATH that reports the pinned version (a project may pin the same release)
+#   3. the pinned release from github.com/expert-lsp/expert, cached under
+#      ${XDG_CACHE_HOME:-~/.cache}/elixir-workbench/expert-<version>/ and checked against its sha256
+# Nothing is ever written to stdout but the server's own protocol, or the path for --fetch/--which.
+set -uo pipefail
+
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=../pins.env
+. "$here/../pins.env"
+
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/elixir-workbench/expert-${EXPERT_VERSION}"
+cached="$cache/expert"
+
+platform() {
+  local os arch
+  case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) return 1 ;; esac
+  case "$(uname -m)" in x86_64 | amd64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; *) return 1 ;; esac
+  echo "${os}_${arch}"
+}
+
+on_path_pinned() {
+  local p shims
+  shims="$(cd "$here/../shims" && pwd)"
+  # The first `expert` on PATH that is not this plugin's own shim (which leads back here).
+  while IFS= read -r p; do
+    [ "$(cd "$(dirname "$p")" && pwd)" = "$shims" ] && continue
+    [ "$("$p" --version 2>/dev/null | tail -n 1)" = "$EXPERT_VERSION" ] || return 1
+    echo "$p"
+    return 0
+  done < <(type -ap expert)
+  return 1
+}
+
+sha256_check() { # sha256_check SUM FILE
+  if command -v sha256sum >/dev/null 2>&1; then
+    echo "$1  $2" | sha256sum -c --quiet - >&2
+  else
+    echo "$1  $2" | shasum -a 256 -c --quiet - >&2
+  fi
+}
+
+fetch() {
+  [ -x "$cached" ] && return 0
+  local plat sum url part
+  plat="$(platform)" || { echo "ex-expert: Expert ships no release binary for $(uname -s) $(uname -m); set EXPERT_BIN" >&2; return 1; }
+  sum_var="EXPERT_SHA256_${plat}"
+  sum="${!sum_var:-}"
+  [ -n "$sum" ] || { echo "ex-expert: pins.env has no checksum for $plat" >&2; return 1; }
+  url="https://github.com/expert-lsp/expert/releases/download/v${EXPERT_VERSION}/expert_${plat}"
+  mkdir -p "$cache"
+  part="$(mktemp "$cache/expert.XXXXXX")"
+  echo "ex-expert: downloading Expert ${EXPERT_VERSION} (${plat})" >&2
+  # Checked before it replaces anything, so a bad download never leaves a broken binary.
+  if curl -fsSL --retry 3 -o "$part" "$url" && sha256_check "$sum" "$part"; then
+    chmod 0755 "$part" && mv -f "$part" "$cached"
+  else
+    rm -f "$part"
+    echo "ex-expert: the download of $url failed or did not match its checksum" >&2
+    return 1
+  fi
+}
+
+resolve() {
+  if [ -n "${EXPERT_BIN:-}" ]; then echo "$EXPERT_BIN"; return 0; fi
+  on_path_pinned && return 0
+  if [ "${1:-}" = fetch ]; then fetch || return 1; fi
+  [ -x "$cached" ] && { echo "$cached"; return 0; }
+  return 1
+}
+
+case "${1:-}" in
+  --which)
+    resolve || { echo "ex-expert: Expert ${EXPERT_VERSION} is not cached yet (ex-expert --fetch)" >&2; exit 1; }
+    ;;
+  --fetch)
+    resolve fetch || exit 1
+    ;;
+  *)
+    bin="$(resolve fetch)" || exit 1
+    exec "$bin" "$@"
+    ;;
+esac

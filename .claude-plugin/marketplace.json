@@ -1,0 +1,14 @@
+{
+  "name": "omp-elixir-workbench",
+  "owner": { "name": "Luke Galea" },
+  "description": "Elixir and Ash workbench plugins for Claude Code",
+  "plugins": [
+    {
+      "name": "elixir-workbench",
+      "description": "Elixir and Ash projects in Claude Code: project toolchain, Expert LSP, serena, agent-tool doctor",
+      "source": "./plugins/elixir-workbench",
+      "category": "development",
+      "homepage": "https://github.com/lukegalea/omp-elixir-workbench"
+    }
+  ]
+}

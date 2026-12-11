@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Claude Code SessionStart hook. For an Elixir project (mix.exs at the root):
+#   1. applies the project's environment (devenv, mise or asdf) to every later Bash call, by
+#      writing its variables to $CLAUDE_ENV_FILE, so `mix` is the project's mix, not the host's;
+#   2. warms the pinned Expert binary and the serena package in the background;
+#   3. prints bin/ex-doctor, which the session reads.
+# Silent for non-Elixir projects. EX_SESSION_ENV=0 skips step 1. Always exits 0.
+set -uo pipefail
+
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+read -r root kind < <("$here/ex-exec" --where)
+[ -f "$root/mix.exs" ] || exit 0
+
+if [ -n "${CLAUDE_ENV_FILE:-}" ] && [ "${EX_SESSION_ENV:-1}" != 0 ]; then
+  case "$kind" in
+    devenv | mise | asdf)
+      if env_lines="$("$here/ex-exec" --print-env)" && [ -n "$env_lines" ]; then
+        {
+          printf '%s\n' "$env_lines"
+          printf 'export EX_ENV_APPLIED=%q\n' "$root"
+        } >>"$CLAUDE_ENV_FILE"
+        export EX_ENV_APPLIED="$root"
+      fi
+      ;;
+  esac
+fi
+
+# Warm-ups: detached, output to a log, never on the hook's stdout.
+log="${XDG_STATE_HOME:-$HOME/.local/state}/elixir-workbench/warmup.log"
+mkdir -p "$(dirname "$log")"
+(
+  cd "$root" || exit 0
+  "$here/ex-exec" --expert --fetch
+  # shellcheck source=../pins.env
+  . "$here/../pins.env"
+  "$here/ex-exec" sh -c 'command -v uvx >/dev/null && exec uvx --from "git+https://github.com/oraios/serena@$1" serena --help' ex-exec "$SERENA_REF"
+) >>"$log" 2>&1 </dev/null &
+disown 2>/dev/null || true
+
+"$here/ex-doctor"
+exit 0

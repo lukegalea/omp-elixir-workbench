@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "serena": {
+      "type": "stdio",
+      "command": "${CLAUDE_PLUGIN_ROOT}/bin/ex-exec",
+      "args": ["--serena"]
+    }
+  }
+}

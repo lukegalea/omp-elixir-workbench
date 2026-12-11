@@ -1,6 +1,6 @@
 {
   "name": "omp-elixir-workbench",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "license": "MIT",
   "description": "Ash + Elixir coding-workflow enforcement for oh-my-pi: routing gates, ash_agent_tools composition, semantic DSL edits, verification evidence",

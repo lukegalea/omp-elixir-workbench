@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Which Elixir agent tools are up for this project right now, and what to do about the rest.
+# One line each: OK | WARN | DOWN name -- detail. Never boots mix, never downloads, always
+# exits 0. The SessionStart hook prints it into the session; run it by hand any time.
+# EX_DOCTOR=0 silences it.
+set -uo pipefail
+[ "${EX_DOCTOR:-1}" = 0 ] && exit 0
+
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=../pins.env
+. "$here/../pins.env"
+
+read -r root kind < <("$here/ex-exec" --where)
+cd "$root" || exit 0
+[ -f mix.exs ] || exit 0
+
+say() { printf '%-4s %s -- %s\n' "$1" "$2" "$3"; }
+lock_has() { [ -f mix.lock ] && grep -q "^  \"$1\":" mix.lock; }
+
+# MCP tools/list over POST: the number of tools, 0 when nothing answers.
+tools() {
+  curl -s -m 2 -X POST "$1" -H 'content-type: application/json' \
+    -H 'accept: application/json, text/event-stream' -H 'MCP-Protocol-Version: 2025-03-26' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' 2>/dev/null |
+    grep -o '"inputSchema"' | wc -l | tr -d ' '
+}
+
+echo "Elixir agent tooling (elixir-workbench ex-doctor), $root:"
+
+case "$kind" in
+  active) say OK env "this shell is in the project's devenv" ;;
+  devenv | mise | asdf)
+    if [ "${EX_ENV_APPLIED:-}" = "$root" ]; then
+      say OK env "$kind environment applied to this session's shell"
+    else
+      say WARN env "$kind environment not loaded in this shell -> run commands as '$here/ex-exec CMD', or start the agent from a shell that has it (direnv: 'direnv allow')"
+    fi
+    ;;
+  path)
+    if [ -f devenv.nix ]; then
+      say DOWN env "devenv.nix here but devenv is not installed -> install devenv (https://devenv.sh)"
+    elif [ -f .tool-versions ]; then
+      say WARN env ".tool-versions here but neither mise nor asdf is installed -> tools use whatever elixir is on PATH"
+    else
+      say OK env "no project environment; tools use PATH"
+    fi
+    ;;
+esac
+
+if bin="$(EX_PROJECT_DIR="$root" "$here/ex-expert" --which 2>/dev/null)"; then
+  say OK expert "$EXPERT_VERSION at $bin"
+else
+  say WARN expert "$EXPERT_VERSION not cached yet; the first LSP start downloads it ('$here/ex-exec --expert --fetch' to do it now)"
+fi
+if [ ! -d _build ] || [ ! -d deps ]; then
+  say WARN compile "deps/ or _build/ missing: Expert and serena need a compiled project -> mix deps.get && mix compile (inside the environment)"
+fi
+
+if [ "$kind" = devenv ] || [ "$kind" = active ] || command -v uvx >/dev/null 2>&1 || [ -x "$HOME/.local/bin/uvx" ]; then
+  say OK serena "oraios/serena $SERENA_REF via uvx (the first start fetches it)"
+else
+  say DOWN serena "uvx not found -> install uv (https://docs.astral.sh/uv/)"
+fi
+
+if lock_has ash_agent_tools; then
+  url="${ASH_AGENT_URL:-http://127.0.0.1:4197}"
+  n="$(tools "$url")"
+  if [ "${n:-0}" -gt 0 ]; then
+    say OK ash-agent "$n tools at $url"
+  else
+    say DOWN ash-agent "nothing at $url -> start the daemon in its own terminal: mix ash_agent.serve --port ${url##*:} (inside the environment); meanwhile use 'mix ash_agent.describe|validate|search'"
+  fi
+fi
+
+if lock_has tidewave; then
+  url="${TIDEWAVE_URL:-http://localhost:4000/tidewave/mcp}"
+  n="$(tools "$url")"
+  if [ "${n:-0}" -gt 0 ]; then
+    say OK tidewave "$n tools at $url"
+  else
+    say DOWN tidewave "nothing at $url -> start the dev server (iex -S mix phx.server, inside the environment)"
+  fi
+fi
+exit 0
