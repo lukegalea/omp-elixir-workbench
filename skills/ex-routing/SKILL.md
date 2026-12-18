@@ -26,7 +26,7 @@ compiled contract — never grep Ash DSL when a semantic tool exists.
 | "Add/replace/remove a DSL entity (action, attribute, policy…)" | `ash_edit` — never hand-splice DSL text |
 | Plain Elixir symbol: definition, references, rename, hover | `lsp` tool (Expert) — definition / references / symbols / rename |
 | Runtime behavior of the running app (eval, inspect state) | Tidewave `project_eval` |
-| "Is my edit done?" | `ex_check` — `fast` (iron-laws on diff, seconds) → `focused` (compile + mapped tests + laws) → `complete` (mix precommit) |
+| "Is my edit done?" | `ex_check` — `fast` (iron-laws on diff, seconds) → `focused` (compile + mapped tests + laws) → `complete` (mix precommit). Edited another checkout/worktree (or a subagent did)? Pass `dir` — evidence is per Mix root |
 | Something daemon-backed fails | `ex_doctor` first |
 
 ## Name paths

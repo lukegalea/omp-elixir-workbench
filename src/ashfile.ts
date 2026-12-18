@@ -1,8 +1,8 @@
 // File classification for gate routing: Ash-declaring source vs plain Elixir
 // vs irrelevant. Test trees are Elixir but low-risk (gates skip them).
 
-import { open } from "node:fs/promises";
-import { isAbsolute, relative, sep } from "node:path";
+import { open, stat } from "node:fs/promises";
+import { dirname, isAbsolute, relative, sep } from "node:path";
 
 export type FileKind = "ash" | "elixir" | null;
 
@@ -38,6 +38,35 @@ export function relTo(cwd: string, p: string): string {
   const rel = relative(cwd, abs);
   if (rel.startsWith("..") || isAbsolute(rel)) return "";
   return rel.split(sep).join("/");
+}
+
+async function hasMixExs(dir: string): Promise<boolean> {
+  try {
+    return (await stat(`${dir}/mix.exs`)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The Mix project a path belongs to: the nearest ancestor directory (the path
+ * itself when it is a directory) holding a mix.exs. Null outside any project.
+ * Edits and verification evidence are keyed by this root, so a worktree or a
+ * sibling checkout is judged on its own HEAD and working tree.
+ */
+export async function mixRootOf(path: string, hasMix: (dir: string) => Promise<boolean> = hasMixExs): Promise<string | null> {
+  let dir = path;
+  try {
+    if (!(await stat(path)).isDirectory()) dir = dirname(path);
+  } catch {
+    dir = dirname(path); // not created yet: start from its directory
+  }
+  for (;;) {
+    if (await hasMix(dir)) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
 }
 
 export function resolveAgainst(cwd: string, p: string): string {
