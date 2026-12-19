@@ -86,6 +86,12 @@ Environment overrides (highest precedence):
   dirty count, taken after the last edit). After 2 blocks for the same
   digest the block downgrades to advisory context — the session can never
   be wedged.
+  Edits and evidence are tracked **per Mix project root** (the nearest
+  ancestor of the edited file holding a `mix.exs`), so edits made in a
+  sibling checkout, a linked worktree or by a subagent are judged against
+  that checkout's own HEAD and working tree. Verify one with
+  `ex_check` `{ level, dir }`; `dir` defaults to the session cwd's project.
+  The block names every unverified root.
 
 ## Daemon lifecycle
 

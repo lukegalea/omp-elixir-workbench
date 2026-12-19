@@ -3,9 +3,10 @@
 // Kill switch: OMP_EXWB_DISABLE (any non-empty value) registers nothing.
 
 import { isDisabled, loadConfig, type WorkbenchConfig } from "./config.ts";
-import { classifyFile, resolveAgainst } from "./ashfile.ts";
+import { dirname } from "node:path";
+import { classifyFile, mixRootOf, resolveAgainst } from "./ashfile.ts";
 import { editInputPath, asToolCallEvent, asToolResultEvent } from "./events.ts";
-import { dslSearchNudge, editNudge, shouldBlockSession, digestKey, ASH_TOOL_RE } from "./gates.ts";
+import { aggregateStopDecisions, dslSearchNudge, editNudge, shouldBlockSession, digestKey, ASH_TOOL_RE, type RootDecision } from "./gates.ts";
 import { gitDigest } from "./freshness.ts";
 import { StateStore, sessionIdOf } from "./state.ts";
 import { createToolDefinitions, type ToolDeps } from "./tools.ts";
@@ -32,7 +33,8 @@ export default function ompElixirWorkbench(pi: ExtensionAPI): void {
     exec: (command, args, options) => pi.exec(command, args, options),
     env: process.env,
     appendEntry: (customType, data) => pi.appendEntry(customType, data),
-    getState: (sessionId) => store.get(sessionId),
+    recordEdit: (sessionId, relPath, kind, ts, root) => store.recordEdit(sessionId, relPath, kind, ts, root),
+    recordEvidence: (sessionId, evidence, root) => store.recordEvidence(sessionId, evidence, root),
   };
 
   async function configOf(cwd: string): Promise<WorkbenchConfig> {
@@ -60,7 +62,10 @@ export default function ompElixirWorkbench(pi: ExtensionAPI): void {
     const pathArg = editInputPath(view.input);
     if (pathArg === undefined) return;
     const absPath = resolveAgainst(ctx.cwd, pathArg);
-    const classified = await classifyFile(absPath, ctx.cwd);
+    // Classified against the Mix project the file lives in, not the session cwd:
+    // a subagent or a worktree edit is judged in its own checkout.
+    const root = (await mixRootOf(dirname(absPath))) ?? ctx.cwd;
+    const classified = await classifyFile(absPath, root);
     // tool_result events carry no input; remember the attempt for attribution.
     if (classified.kind !== null) state.pendingEditPath = absPath;
     const decision = editNudge({
@@ -84,9 +89,11 @@ export default function ompElixirWorkbench(pi: ExtensionAPI): void {
       const attempted = state.pendingEditPath;
       state.pendingEditPath = undefined;
       if (attempted === undefined) return;
-      const classified = await classifyFile(attempted, ctx.cwd);
+      const root = await mixRootOf(dirname(attempted));
+      if (root === null) return;
+      const classified = await classifyFile(attempted, root);
       if (classified.kind !== null) {
-        store.recordEdit(sessionIdOf(ctx), classified.relPath, classified.kind, Date.now());
+        store.recordEdit(sessionIdOf(ctx), classified.relPath, classified.kind, Date.now(), root);
       }
       return;
     }
@@ -99,39 +106,52 @@ export default function ompElixirWorkbench(pi: ExtensionAPI): void {
   });
 
   pi.on("session_start", async (_event, ctx) => {
-    store.restoreFromBranch(sessionIdOf(ctx), ctx.sessionManager?.getBranch?.() ?? []);
+    store.restoreFromBranch(sessionIdOf(ctx), ctx.sessionManager?.getBranch?.() ?? [], (await mixRootOf(ctx.cwd)) ?? ctx.cwd);
     const config = await configOf(ctx.cwd);
     const up = await ping(fetch, config.daemonUrl);
     if (!up && ctx.ui) ctx.ui.notify("ash-agent daemon down — /ex-doctor to diagnose, /ash-daemon to start", "warn");
   });
 
   pi.on("session_stop", async (_event, ctx): Promise<SessionStopReturn | void> => {
-    const state = store.get(sessionIdOf(ctx));
-    if (!state.ashEdits && !state.elixirEdits) return;
-    const config = await configOf(ctx.cwd);
-    const digest = await gitDigest(deps.exec, ctx.cwd);
-    const decision = shouldBlockSession(state, digest, config);
-    if (!decision) return;
-    if (decision.action === "block") {
-      store.noteBlock(sessionIdOf(ctx), digestKey(digest));
-      return { decision: "block", reason: decision.reason };
+    // Every Mix root edited this session (subagents included) is judged against
+    // its own HEAD/working tree and its own evidence.
+    const sessionId = sessionIdOf(ctx);
+    const perRoot: RootDecision[] = [];
+    for (const root of store.editedRoots(sessionId)) {
+      const digest = await gitDigest(deps.exec, root);
+      const decision = shouldBlockSession(store.get(sessionId, root), digest, await configOf(root));
+      if (decision?.action === "block") store.noteBlock(sessionId, digestKey(digest), root);
+      perRoot.push({ root, decision });
     }
+    const decision = aggregateStopDecisions(perRoot);
+    if (!decision) return;
+    if (decision.action === "block") return { decision: "block", reason: decision.reason };
     return { continue: true, additionalContext: decision.additionalContext };
   });
 
   pi.on("session.compacting", async (_event, ctx): Promise<CompactingReturn | void> => {
-    const state = store.get(sessionIdOf(ctx));
-    if (!state.ashEdits && !state.elixirEdits && state.editedPaths.length === 0) return;
+    const sessionId = sessionIdOf(ctx);
+    const roots = store.editedRoots(sessionId);
+    if (roots.length === 0) return;
+    const perRoot = roots.map((root) => ({ root, state: store.get(sessionId, root) }));
+    const evidenceOf = (e: (typeof perRoot)[number]["state"]["latestEvidence"]): string =>
+      e ? `${e.level}@${e.head.slice(0, 8)} passed=${e.passed}` : "none";
     return {
       context: [
-        `Ash/Elixir workbench state: edited paths ${state.editedPaths.join(", ") || "none"}; ` +
-          `verification evidence ${state.latestEvidence ? `${state.latestEvidence.level}@${state.latestEvidence.head.slice(0, 8)} passed=${state.latestEvidence.passed}` : "none"}; ` +
-          `daemon freshness tracked via ash_daemon_status.`,
+        ...perRoot.map(
+          ({ root, state }) =>
+            `Ash/Elixir workbench state, ${root}: edited paths ${state.editedPaths.join(", ") || "none"}; ` +
+            `verification evidence ${evidenceOf(state.latestEvidence)}.`,
+        ),
+        "daemon freshness tracked via ash_daemon_status.",
       ],
       preserveData: {
-        editedPaths: [...state.editedPaths],
-        evidence: state.latestEvidence,
-        recentTools: [...state.recentTools],
+        roots: perRoot.map(({ root, state }) => ({
+          root,
+          editedPaths: [...state.editedPaths],
+          evidence: state.latestEvidence,
+        })),
+        recentTools: [...store.get(sessionId).recentTools],
       },
     };
   });

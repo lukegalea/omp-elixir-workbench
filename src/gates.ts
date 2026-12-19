@@ -147,6 +147,34 @@ function evidenceMatches(
   );
 }
 
+/** One edited Mix root's stop verdict. */
+export interface RootDecision {
+  root: string;
+  decision: SessionStopDecision;
+}
+
+/**
+ * Folds per-root verdicts into one: any block wins (naming every unverified
+ * root and how to verify it); otherwise advisories are joined; otherwise null.
+ */
+export function aggregateStopDecisions(perRoot: RootDecision[]): SessionStopDecision {
+  const blocked = perRoot.filter((r) => r.decision?.action === "block").map((r) => r.root);
+  if (blocked.length > 0) {
+    return {
+      action: "block",
+      reason:
+        `Elixir/Ash files were edited without recorded verification in: ${blocked.join(", ")}. ` +
+        "Run `ex_check` (level `focused` or `complete`) for each, passing `dir` for any checkout other than the session cwd, " +
+        "or state explicitly what remains unverified.",
+    };
+  }
+  const advisories = perRoot.flatMap((r) =>
+    r.decision?.action === "continue" ? [`${r.root}: ${r.decision.additionalContext}`] : [],
+  );
+  if (advisories.length > 0) return { action: "continue", additionalContext: advisories.join("\n") };
+  return null;
+}
+
 export function shouldBlockSession(
   state: SessionState,
   currentDigest: SessionDigest,
@@ -167,6 +195,6 @@ export function shouldBlockSession(
   return {
     action: "block",
     reason:
-      "Elixir/Ash files were edited without recorded verification. Run `ex_check` (level `focused` or `complete`) or state explicitly what remains unverified.",
+      "Elixir/Ash files were edited without recorded verification. Run `ex_check` (level `focused` or `complete`; pass `dir` for a checkout other than the session cwd) or state explicitly what remains unverified.",
   };
 }

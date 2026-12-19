@@ -6,10 +6,10 @@ import { Glob } from "bun";
 import { callTool, listTools, rpc, type FetchImpl, type ToolCallResult } from "./daemon.ts";
 import { loadConfig, type WorkbenchConfig } from "./config.ts";
 import { buildEnvelope, freshnessLine } from "./freshness.ts";
-import { relTo } from "./ashfile.ts";
+import { mixRootOf, relTo, resolveAgainst } from "./ashfile.ts";
 import { defaultEditDeps, runEdit, type EditRequest } from "./editcli.ts";
 import { runChecks, type CheckLevel, type CheckDeps } from "./checks.ts";
-import { EVIDENCE_CUSTOM_TYPE, type SessionState } from "./state.ts";
+import { EVIDENCE_CUSTOM_TYPE, type EvidenceRecord } from "./state.ts";
 import { asRecord, asString, findLocation, findStringDeep, omitKeyDeep } from "./json.ts";
 import type { ExecFn, ToolDefinition, ToolEventCtx, AgentToolResult } from "./omp-types.ts";
 import type { ZodLike } from "./zodlike.ts";
@@ -19,7 +19,8 @@ export interface ToolDeps {
   exec: ExecFn;
   env: Record<string, string | undefined>;
   appendEntry(customType: string, data: unknown): void | Promise<void>;
-  getState(sessionId: string): SessionState;
+  recordEdit(sessionId: string, relPath: string, kind: "ash" | "elixir", ts: number, root: string): void;
+  recordEvidence(sessionId: string, evidence: EvidenceRecord, root: string): void;
   now?(): number;
 }
 
@@ -500,13 +501,8 @@ export function makeAshEdit(deps: ToolDeps, zod: ZodLike): ToolDefinition {
       const isError = report["is_error?"] === true;
       const file = asString(report["file"]);
       if (!isError && p.write === true) {
-        const state = deps.getState(sessionIdOf(ctx));
-        state.ashEdits = true;
-        state.lastEditTs = Math.max(state.lastEditTs, (deps.now ?? Date.now)());
-        if (file) {
-          const rel = relTo(ctx.cwd, file);
-          if (rel && !state.editedPaths.includes(rel)) state.editedPaths.push(rel);
-        }
+        const rel = file ? relTo(ctx.cwd, file) : "";
+        deps.recordEdit(sessionIdOf(ctx), rel, "ash", (deps.now ?? Date.now)(), ctx.cwd);
       }
       const digest = asString(report["current_digest"]);
       const headline = isError
@@ -530,23 +526,28 @@ export function makeExCheck(deps: ToolDeps, zod: ZodLike): ToolDefinition {
       "Verification ladder for Elixir/Ash edits. fast: iron-laws judge on the working-tree diff (seconds). focused: compile --warnings-as-errors + tests mapped from changed lib modules + laws. complete: format + compile + test + laws (or the project's configured checks, e.g. mix precommit). Records evidence consumed by the session-stop gate — run focused or complete after editing .ex files.",
     parameters: zod.object({
       level: zod.enum(["fast", "focused", "complete"]),
+      dir: zod.string().optional(),
     }),
     hidden: false,
     defaultInactive: false,
     async execute(_id, params, _signal, _onUpdate, ctx) {
-      if (!(await isMixProject(deps, ctx.cwd))) return NOT_MIX_PROJECT;
-      const level = (params as { level: CheckLevel }).level;
-      const { config } = await configFor(deps, ctx.cwd);
+      const { level, dir } = params as { level: CheckLevel; dir?: string };
+      // `dir` verifies another checkout or worktree (a sibling repo, a subagent's
+      // worktree); evidence is recorded for that Mix root, which is what the
+      // stop gate looks up for files edited there.
+      const root = await mixRootOf(dir === undefined ? ctx.cwd : resolveAgainst(ctx.cwd, dir));
+      if (root === null) return NOT_MIX_PROJECT;
+      const { config } = await configFor(deps, root);
       const checkDeps: CheckDeps = {
         exec: deps.exec,
-        cwd: ctx.cwd,
+        cwd: root,
         config,
         fileExists,
-        mixArgv: async () => (await resolveMixArgv(deps, ctx.cwd)).argv,
+        mixArgv: async () => (await resolveMixArgv(deps, root)).argv,
         async findTestCandidates(base: string): Promise<string[]> {
           const found: string[] = [];
           const glob = new Glob(`test/**/${base}`);
-          for await (const rel of glob.scan({ cwd: ctx.cwd, onlyFiles: true, dot: false })) found.push(rel);
+          for await (const rel of glob.scan({ cwd: root, onlyFiles: true, dot: false })) found.push(rel);
           return found;
         },
       };
@@ -556,11 +557,12 @@ export function makeExCheck(deps: ToolDeps, zod: ZodLike): ToolDefinition {
         level,
         passed: report.passed,
         head: report.sourceDigest.head,
+        root,
         dirtyCount: report.sourceDigest.dirtyCount,
         checks: report.checks,
         remainingRisks: report.remainingRisks,
       };
-      deps.getState(sessionIdOf(ctx)).latestEvidence = evidence;
+      deps.recordEvidence(sessionIdOf(ctx), evidence, root);
       await deps.appendEntry(EVIDENCE_CUSTOM_TYPE, evidence);
 
       const lines = report.checks.map((c) => {
@@ -571,7 +573,7 @@ export function makeExCheck(deps: ToolDeps, zod: ZodLike): ToolDefinition {
         ? `ex_check ${level}: PASSED${report.remainingRisks.length > 0 ? " (with risks, see lines)" : ""}`
         : `ex_check ${level}: FAILED`;
       return text(
-        `${headline}\nhead ${report.sourceDigest.head.slice(0, 8)}, dirty ${String(report.sourceDigest.dirtyCount)}\n${lines.join("\n")}`,
+        `${headline}\n${root} head ${report.sourceDigest.head.slice(0, 8)}, dirty ${String(report.sourceDigest.dirtyCount)}\n${lines.join("\n")}`,
         { report, evidence },
         !report.passed,
       );
