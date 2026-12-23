@@ -1,0 +1,67 @@
+{
+  "purpose": "Helps a coding agent work in Elixir and Ash projects: it runs the tools inside the project's toolchain, steers Ash questions to the compiled app and asks for checks before a session ends.",
+  "status": {
+    "stage": "early",
+    "note": "0.2.0, tagged. Typechecking is advisory."
+  },
+  "spectrum": {
+    "rung": "substrate",
+    "note": "Fixed rules steer a model's tool calls."
+  },
+  "links": {
+    "domain_map": "https://github.com/lukegalea/ash_enterprise/blob/main/docs/DOMAIN-MAP.md",
+    "spectrum": "https://github.com/lukegalea/ash_enterprise/blob/main/docs/manifesto/08-models-observe-declarations-decide.md#the-spectrum"
+  },
+  "works_with": [
+    {
+      "package": "ash_agent_tools",
+      "enables": "The agent asks the compiled Ash app and edits DSL blocks through its daemon and edit task.",
+      "evidence": "src/daemon.ts"
+    },
+    {
+      "package": "usage_rules",
+      "enables": "The doctor reports when generated agent docs are out of step with the locked dependencies.",
+      "evidence": "src/tools.ts"
+    }
+  ],
+  "surfaces": [
+    {
+      "name": "`ash_inspect`, `ash_edit`",
+      "kind": "omp tools for Ash questions and DSL edits",
+      "evidence": "src/tools.ts"
+    },
+    {
+      "name": "`ex_check`, `ex_doctor`",
+      "kind": "omp tools: verification ladder and health report",
+      "evidence": "src/tools.ts"
+    },
+    {
+      "name": "`/ex-doctor`, `/ash-daemon`",
+      "kind": "omp commands",
+      "evidence": "src/index.ts"
+    },
+    {
+      "name": "`ex-routing`",
+      "kind": "agent skill",
+      "evidence": "skills/ex-routing/SKILL.md"
+    },
+    {
+      "name": "`elixir-workbench`",
+      "kind": "Claude Code plugin: Expert, serena and a SessionStart hook",
+      "evidence": "plugins/elixir-workbench/.claude-plugin/plugin.json"
+    },
+    {
+      "name": "`ex-exec`, `ex-doctor`",
+      "kind": "launcher and doctor scripts",
+      "evidence": "plugins/elixir-workbench/bin/ex-exec"
+    }
+  ],
+  "example": "test/gates.test.ts",
+  "limits": [
+    "The gates are nudges unless `editGate` is `block`, and after two blocks the session gate only advises.",
+    "The gates belong to the omp extension. The Claude Code plugin does not include them.",
+    "`/ash-daemon start` runs the `mix` on PATH, so start omp inside the project's environment.",
+    "The Tidewave check looks only at `localhost:4000`.",
+    "The pinned Expert download covers Linux and macOS, on amd64 and arm64."
+  ]
+}
