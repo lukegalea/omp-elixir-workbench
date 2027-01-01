@@ -54,5 +54,5 @@ edit the declaring construct. `create` takes a section path
 
 The ash_agent_tools daemon is a compile-only VM on 127.0.0.1:4197 —
 separate from `iex-server`; never share the VM. `/ash-daemon start|status|stop`
-or `devenv run ash-agent`. Stale sources → call `ash_reload` (or the daemon
+(stop ends only the daemon it started for this project). Stale sources → call `ash_reload` (or the daemon
 self-reloads on file events). `ex_doctor` reports reachability + freshness.

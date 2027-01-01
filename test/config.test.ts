@@ -92,3 +92,13 @@ describe("parseCompleteEntries", () => {
     expect(warnings.length).toBe(1);
   });
 });
+
+describe("tidewaveUrl", () => {
+  test("defaults to the dev server, then the project file, then TIDEWAVE_URL", () => {
+    const file = JSON.stringify({ tidewaveUrl: "http://localhost:4017/tidewave/mcp" });
+    expect(loadConfigFromData(undefined, {}, []).tidewaveUrl).toBe("http://localhost:4000/tidewave/mcp");
+    expect(loadConfigFromData(file, {}, []).tidewaveUrl).toBe("http://localhost:4017/tidewave/mcp");
+    const env = { TIDEWAVE_URL: "http://localhost:4100/tidewave/mcp" };
+    expect(loadConfigFromData(file, env, []).tidewaveUrl).toBe("http://localhost:4100/tidewave/mcp");
+  });
+});

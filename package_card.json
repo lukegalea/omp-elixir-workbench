@@ -60,8 +60,7 @@
   "limits": [
     "The gates are nudges unless `editGate` is `block`, and after two blocks the session gate only advises.",
     "The gates belong to the omp extension. The Claude Code plugin does not include them.",
-    "`/ash-daemon start` runs the `mix` on PATH, so start omp inside the project's environment.",
-    "The Tidewave check looks only at `localhost:4000`.",
+    "`/ash-daemon` starts the daemon in the project's environment (devenv, mise or asdf) and stops only one it started for that project; `ss` or `lsof` must be installed for it to stop one.",
     "The pinned Expert download covers Linux and macOS, on amd64 and arm64."
   ]
 }
