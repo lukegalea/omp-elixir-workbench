@@ -11,6 +11,7 @@ import { gitDigest } from "./freshness.ts";
 import { StateStore, sessionIdOf } from "./state.ts";
 import { createToolDefinitions, type ToolDeps } from "./tools.ts";
 import { ping } from "./daemon.ts";
+import { startDaemon, stopDaemon } from "./daemonctl.ts";
 import type {
   ExtensionAPI,
   ToolCallReturn,
@@ -100,7 +101,7 @@ export default function ompElixirWorkbench(pi: ExtensionAPI): void {
     if (view.isError && ASH_TOOL_RE.test(view.toolName)) {
       return {
         additionalContext:
-          "ash-agent daemon call failed — run `ex_doctor`; if the daemon is down start it with `/ash-daemon start` or `devenv run ash-agent` (separate VM from iex-server).",
+          "ash-agent daemon call failed — run `ex_doctor`; if the daemon is down start it with `/ash-daemon start` (separate VM from iex-server).",
       };
     }
   });
@@ -166,7 +167,7 @@ export default function ompElixirWorkbench(pi: ExtensionAPI): void {
       ctx.ui?.notify(
         up
           ? "ash-agent daemon: reachable"
-          : "ash-agent daemon DOWN — run ex_doctor; start with /ash-daemon start or devenv run ash-agent",
+          : "ash-agent daemon DOWN — run ex_doctor; start with /ash-daemon start",
         up ? "info" : "warn",
       );
     },
@@ -178,24 +179,10 @@ export default function ompElixirWorkbench(pi: ExtensionAPI): void {
       const sub = args.trim().split(/\s+/)[0] ?? "status";
       const config = await configOf(ctx.cwd);
       const port = extractPort(config.daemonUrl) ?? DEFAULT_DAEMON_PORT;
-      if (sub === "start") {
-        if (process.env["TMUX"]) {
-          await deps.exec("tmux", ["new-session", "-d", "-s", "ash-agent", "-c", ctx.cwd, "mix", "ash_agent.serve", "--port", String(port)]);
-          ctx.ui?.notify(`ash-agent daemon starting in tmux session 'ash-agent' on :${port}`, "info");
-        } else {
-          const logDir = `${process.env.HOME ?? "~"}/.cache/omp-elixir-workbench`;
-          await deps.exec(
-            "bash",
-            ["-c", `mkdir -p ${logDir} && nohup mix ash_agent.serve --port ${port} >> ${logDir}/daemon-${port}.log 2>&1 &`],
-            { cwd: ctx.cwd },
-          );
-          ctx.ui?.notify(`ash-agent daemon starting on :${port} (log ${logDir}/daemon-${port}.log)`, "info");
-        }
-        return;
-      }
-      if (sub === "stop") {
-        await deps.exec("bash", ["-c", `pkill -f 'ash_agent.serve --port ${port}'`]);
-        ctx.ui?.notify(`sent stop signal to ash-agent daemon on :${port}`, "info");
+      if (sub === "start" || sub === "stop") {
+        const root = (await mixRootOf(ctx.cwd)) ?? ctx.cwd;
+        const outcome = await (sub === "start" ? startDaemon : stopDaemon)(deps, root, port);
+        ctx.ui?.notify(outcome.message, outcome.level);
         return;
       }
       const up = await ping(fetch, config.daemonUrl);

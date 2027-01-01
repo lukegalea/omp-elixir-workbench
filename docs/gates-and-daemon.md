@@ -10,6 +10,7 @@ keys ignored; malformed JSON falls back to defaults):
 ```jsonc
 {
   "daemonUrl": "http://127.0.0.1:4197",
+  "tidewaveUrl": "http://localhost:4000/tidewave/mcp", // what ex_doctor checks
   "symbolRoute": "lsp",            // "lsp" | "serena" — nudge wording + doctor reporting
   "editGate": "nudge",             // "nudge" | "block" | "off" (Ash-declaring files only)
   "sessionGate": true,             // session-stop verification gate
@@ -28,6 +29,7 @@ verbatim with the 10-minute default.
 Environment overrides (highest precedence):
 
 - `OMP_EXWB_DAEMON_URL` — daemon base URL
+- `TIDEWAVE_URL` — Tidewave MCP URL (the shell `ex-doctor` reads it too)
 - `OMP_EXWB_SYMBOL_ROUTE` — `lsp` | `serena`
 - `OMP_EXWB_EDIT_GATE` — `nudge` | `block` | `off`
 - `OMP_EXWB_SESSION_GATE` — `0`/`false` disables
@@ -63,9 +65,15 @@ Environment overrides (highest precedence):
 (`mix ash_agent.serve --port 4197`, loopback, compile-only VM — keep it out
 of the `iex -S mix phx.server` VM).
 
-- `/ash-daemon start` — starts it with the `mix` on PATH (tmux session when inside tmux, else nohup;
-  log at `~/.cache/omp-elixir-workbench/daemon-4197.log`)
-- `/ash-daemon status` / `/ash-daemon stop` (stop signals every process whose command line matches the daemon on that port)
+- `/ash-daemon start` — starts it in the project's environment, through `ex-exec` (tmux session
+  `ash-agent-4197` when inside tmux, else nohup; log at `~/.cache/omp-elixir-workbench/daemon-4197.log`).
+  It records the PID, its start time and the project in `daemon-4197.pid` beside the log, and does not
+  start a second daemon on a port in use.
+- `/ash-daemon stop` — signals that PID and nothing else. It refuses, and says why, when it did not start
+  the process on the port, when the PID now belongs to another process, when the daemon was started for
+  another project, or when neither `ss` nor `lsof` is there to say who owns the port. Stop a daemon you
+  started by hand where you started it.
+- `/ash-daemon status` — whether the daemon answers
 
 The `ex_doctor` tool reports daemon reachability, source-freshness (`ash_reload`
 when stale), tidewave, the `expert` LSP binary, serena config, `mix`,

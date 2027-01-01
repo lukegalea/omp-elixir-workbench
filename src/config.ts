@@ -11,6 +11,7 @@ export interface CompleteCheck {
 
 export interface WorkbenchConfig {
   daemonUrl: string;
+  tidewaveUrl: string;
   symbolRoute: "lsp" | "serena";
   editGate: "nudge" | "block" | "off";
   sessionGate: boolean;
@@ -29,6 +30,7 @@ export interface LoadedConfig {
 
 export const DEFAULT_CONFIG: WorkbenchConfig = {
   daemonUrl: "http://127.0.0.1:4197",
+  tidewaveUrl: "http://localhost:4000/tidewave/mcp",
   symbolRoute: "lsp",
   editGate: "nudge",
   sessionGate: true,
@@ -74,6 +76,7 @@ function readProjectFile(parsed: unknown, config: WorkbenchConfig, warnings: str
     return;
   }
   if (typeof obj["daemonUrl"] === "string") config.daemonUrl = obj["daemonUrl"];
+  if (typeof obj["tidewaveUrl"] === "string") config.tidewaveUrl = obj["tidewaveUrl"];
   if (obj["symbolRoute"] === "lsp" || obj["symbolRoute"] === "serena") {
     config.symbolRoute = obj["symbolRoute"];
   }
@@ -99,6 +102,7 @@ export function loadConfigFromData(
 ): WorkbenchConfig {
   const config: WorkbenchConfig = {
     daemonUrl: DEFAULT_CONFIG.daemonUrl,
+    tidewaveUrl: DEFAULT_CONFIG.tidewaveUrl,
     symbolRoute: DEFAULT_CONFIG.symbolRoute,
     editGate: DEFAULT_CONFIG.editGate,
     sessionGate: DEFAULT_CONFIG.sessionGate,
@@ -119,6 +123,12 @@ export function loadConfigFromData(
   if (envUrl) {
     if (/^https?:\/\//.test(envUrl)) config.daemonUrl = envUrl;
     else warnings.push(`OMP_EXWB_DAEMON_URL must be an http(s) URL, got ${envUrl}; ignoring`);
+  }
+  // The variable the shell doctor (bin/ex-doctor) reads too.
+  const envTidewave = env["TIDEWAVE_URL"];
+  if (envTidewave) {
+    if (/^https?:\/\//.test(envTidewave)) config.tidewaveUrl = envTidewave;
+    else warnings.push(`TIDEWAVE_URL must be an http(s) URL, got ${envTidewave}; ignoring`);
   }
   const envRoute = asString(env["OMP_EXWB_SYMBOL_ROUTE"]);
   if (envRoute) {

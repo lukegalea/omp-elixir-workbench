@@ -184,8 +184,8 @@ interface DoctorCheck {
   detail: string;
 }
 
-async function pingTidewave(deps: ToolDeps): Promise<DoctorCheck> {
-  const res = await rpc(deps.fetchImpl, "http://localhost:4000/tidewave/mcp", "tools/list", {}, { timeoutMs: 2_000 });
+async function pingTidewave(deps: ToolDeps, url: string): Promise<DoctorCheck> {
+  const res = await rpc(deps.fetchImpl, url, "tools/list", {}, { timeoutMs: 2_000 });
   if (res.ok) {
     const cards = Array.isArray(res.result["tools"]) ? res.result["tools"] : [];
     return { name: "tidewave", status: "ok", detail: `reachable, ${cards.length} tools` };
@@ -194,7 +194,7 @@ async function pingTidewave(deps: ToolDeps): Promise<DoctorCheck> {
   return {
     name: "tidewave",
     status: "degraded",
-    detail: `unreachable (${reason}); expected when iex-server is not running`,
+    detail: `unreachable at ${url} (${reason}); expected when iex-server is not running`,
   };
 }
 
@@ -229,11 +229,11 @@ export function makeExDoctor(deps: ToolDeps, zod: ZodLike): ToolDefinition {
         checks.push({
           name: "ash-agent daemon",
           status: failure.down ? "down" : "degraded",
-          detail: `unreachable at ${config.daemonUrl} (${failure.error}) — start with /ash-daemon start or devenv run ash-agent (separate VM from iex-server)`,
+          detail: `unreachable at ${config.daemonUrl} (${failure.error}) — start with /ash-daemon start (separate VM from iex-server)`,
         });
       }
 
-      checks.push(await pingTidewave(deps));
+      checks.push(await pingTidewave(deps, config.tidewaveUrl));
 
       const expertPath = await commandOnPath(deps, "expert");
       const expertDir = await isDirectory(`${ctx.cwd}/.expert`);
